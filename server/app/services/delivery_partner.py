@@ -2,15 +2,15 @@ from typing import Sequence
 
 from sqlalchemy import select
 
-from ..core.exceptions import DeliveryPartnerNotAvailable
-from ..api.schemas.delivery_partner import DeliveryPartnerCreate, DeliveryPartnerUPdate
+from ..api.schemas.delivery_partner import DeliveryPartnerCreate, DeliveryPartnerUpdate
+from ..core.exceptions import DeliveryPartnerNotAvailable, NothingToUpdate
 from ..database.models import DeliveryPartner, Location, Shipment
 from .user import UserService
 
 
-class DeliveryPartnerService(UserService):
+class DeliveryPartnerService(UserService[DeliveryPartner]):
     def __init__(self, session) -> None:
-        super().__init__(DeliveryPartner, session)  # type: ignore
+        super().__init__(DeliveryPartner, session)
 
     async def _resolve_locations(self, zip_codes: list[int]) -> list[Location]:
         unique_zip_codes = list(dict.fromkeys(zip_codes))
@@ -40,8 +40,15 @@ class DeliveryPartnerService(UserService):
     async def update(
         self,
         partner: DeliveryPartner,
-        delivery_partner_update: DeliveryPartnerUPdate,
+        delivery_partner_update: DeliveryPartnerUpdate,
     ):
+        # ? Make sure to exclude none fields
+        if not delivery_partner_update.model_dump(exclude_none=True):
+            raise NothingToUpdate("No data provided to update.")
+
+        if delivery_partner_update.name is not None:
+            partner.name = delivery_partner_update.name
+
         if delivery_partner_update.max_handling_capacity is not None:
             partner.max_handling_capacity = delivery_partner_update.max_handling_capacity
 
@@ -58,6 +65,8 @@ class DeliveryPartnerService(UserService):
                 select(DeliveryPartner)
                 .join(DeliveryPartner.servicable_locations)  # type: ignore
                 .where(Location.zip_code == zipcode)  # type: ignore
+                .where(DeliveryPartner.email_verified)  # type: ignore
+                .order_by(DeliveryPartner.created_at)  # type: ignore
             )
         ).all()
 
@@ -69,4 +78,6 @@ class DeliveryPartnerService(UserService):
                 partner.shipments.append(shipment)
                 return partner
 
-        raise DeliveryPartnerNotAvailable("No delivery partner available.")
+        raise DeliveryPartnerNotAvailable(
+            f"No delivery partner is available for zip code {shipment.destination} right now."
+        )

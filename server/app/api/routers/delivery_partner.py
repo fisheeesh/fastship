@@ -1,53 +1,42 @@
-from math import ceil
-from typing import Annotated, Literal
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request, status
+from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, EmailStr
-from sqlalchemy import select
-from sqlmodel import asc, desc
 
+from app.api.schemas.shipment import ShipmentPage, ShipmentStats
 from app.api.tag import APITag
 from app.config import app_settings
-from app.core.exceptions import NothingToUpdate
+from app.core.exceptions import FastShipException
 from app.core.security import TokenData
-from app.database.models import Shipment
 from app.utils import TEMPLATE_DIR
 
 from ...database.redis import add_jti_to_blacklist
 from ..dependencies import (
     CurrentPartnerDep,
     PartnerServiceDep,
-    SessionDep,
+    ShipmentListParamsDep,
+    ShipmentServiceDep,
     verify_partner_access_token,
 )
+from ..schemas.auth import ForgotPasswordRequest, Message
 from ..schemas.delivery_partner import (
     DeliveryPartnerCreate,
     DeliveryPartnerRead,
-    DeliveryPartnerShipments,
-    DeliveryPartnerUPdate,
+    DeliveryPartnerUpdate,
 )
 
 router = APIRouter(prefix="/partner", tags=[APITag.PARTNER])
-
-
-class PaginationParams(BaseModel):
-    page: int = 1
-    pageSize: int = 10
-    order: Literal["asc", "desc"] = "asc"
-
-
-def get_pagination_params(
-    page: int = 1,
-    pageSize=10,
-    order: Literal["asc", "desc"] = "asc",
-):
-    return PaginationParams(page=page, pageSize=pageSize, order=order)
+templates = Jinja2Templates(TEMPLATE_DIR)
 
 
 ### Register a delivery partner
-@router.post("/signup", response_model=DeliveryPartnerRead)
+@router.post(
+    "/signup",
+    response_model=DeliveryPartnerRead,
+    status_code=status.HTTP_201_CREATED,
+)
 async def register_delivery_partner(
     partner: DeliveryPartnerCreate, service: PartnerServiceDep
 ):
@@ -55,14 +44,17 @@ async def register_delivery_partner(
 
 
 ### Verify a delivery partner email
-@router.get("/verify")
-async def verify_partner_email(
-    token: str,
-    service: PartnerServiceDep,
-):
-    await service.verify_email(token)
+@router.get("/verify", include_in_schema=False)
+async def verify_partner_email(token: str, service: PartnerServiceDep):
+    try:
+        await service.verify_email(token)
+        result = "success"
+    except FastShipException:
+        result = "failed"
 
-    return {"detail": "Your delivery partner account is verified!"}
+    return RedirectResponse(
+        f"{app_settings.FRONTEND_URL}/login?role=partner&verified={result}"
+    )
 
 
 ### Login a delivery partner
@@ -79,106 +71,86 @@ async def login_delivery_partner(
     }
 
 
+### Get partner profile
+@router.get("/me", response_model=DeliveryPartnerRead)
+async def get_partner_profile(partner: CurrentPartnerDep):
+    return partner
+
+
 ### Update the delivery partner
-@router.post("/", response_model=DeliveryPartnerRead)
-async def update_delivery_partner(
-    partner_update: DeliveryPartnerUPdate,
+@router.patch("/me", response_model=DeliveryPartnerRead)
+async def update_partner_profile(
+    partner_update: DeliveryPartnerUpdate,
     partner: CurrentPartnerDep,
     service: PartnerServiceDep,
 ):
-    # ? Make sure to exclude none fields
-    update = partner_update.model_dump(exclude_none=True)
-    if not update:
-        raise NothingToUpdate("No data provided to update.")
     return await service.update(partner, partner_update)
 
 
 ### Logout a delivery patner
-@router.post("/logout")
+@router.post("/logout", response_model=Message)
 async def logout_delivery_partner(
     token_data: Annotated[dict, Depends(verify_partner_access_token)],
 ):
-    await add_jti_to_blacklist(token_data["jti"])  # type: ignore
+    await add_jti_to_blacklist(token_data["jti"])
     return {"detail": "Successfully logged out as delivery partner. See you again!"}
 
 
 ### Forgot password link
-@router.post("/forgot-password")
-async def forgot_password(
-    email: EmailStr,
+@router.post("/forgot-password", response_model=Message)
+async def forgot_partner_password(
+    body: ForgotPasswordRequest,
     service: PartnerServiceDep,
 ):
-    await service.send_password_reset_link(email, router.prefix)
+    await service.send_password_reset_link(body.email, router.prefix)
 
-    return {"detail": "Check email for password reset link."}
+    return {"detail": "If an account exists for this email, a reset link is on its way."}
 
 
 ### Reset password form
-@router.get("/reset-password-form")
-async def get_reset_password_form(
-    request: Request,
-    token: str,
-):
-    templates = Jinja2Templates(TEMPLATE_DIR)
-
+@router.get("/reset-password-form", include_in_schema=False)
+async def get_partner_reset_password_form(request: Request, token: str):
     return templates.TemplateResponse(
         request=request,
-        context={
-            "reset_url": f"http://{app_settings.APP_DOMAIN}{router.prefix}/reset-password?token={token}"
-        },
         name="password/reset.html",
+        context={
+            "reset_url": f"{app_settings.API_URL}{router.prefix}/reset-password?token={token}"
+        },
     )
 
 
 ### Reset password
-@router.post("/reset-password")
-async def reset_password(
+@router.post("/reset-password", include_in_schema=False)
+async def reset_partner_password(
     request: Request,
     token: str,
-    password: str,
+    password: Annotated[str, Form()],
     service: PartnerServiceDep,
 ):
     is_success = await service.reset_password(token, password)
-
-    templates = Jinja2Templates(TEMPLATE_DIR)
 
     return templates.TemplateResponse(
         request=request,
         name="password/reset_success.html"
         if is_success
         else "password/reset_failed.html",
+        context={"login_url": f"{app_settings.FRONTEND_URL}/login?role=partner"},
     )
 
 
 ## Get all shipments assigned to the delivery partner
-@router.get("/shipments", response_model=DeliveryPartnerShipments)
-async def get_shipments(
+@router.get("/shipments", response_model=ShipmentPage)
+async def get_partner_shipments(
     partner: CurrentPartnerDep,
-    session: SessionDep,
-    pagination: Annotated[PaginationParams, Depends(get_pagination_params)],
+    params: ShipmentListParamsDep,
+    service: ShipmentServiceDep,
 ):
-
-    result = await session.scalars(
-        select(Shipment)
-        .where(Shipment.delivery_partner_id == partner.id)  # type: ignore
-        .limit(pagination.pageSize)
-        .offset((pagination.page - 1) * pagination.pageSize)
-        .order_by(
-            asc(Shipment.created_at)
-            if pagination.order == "asc"
-            else desc(Shipment.created_at)
-        )
-    )
-
-    return {
-        "shipments": result.all(),
-        "total_shipments": len(partner.shipments),
-        "page": pagination.page,
-        "total_pages": ceil(len(partner.shipments) / pagination.pageSize),
-    }
+    return await service.list_for(partner, params)
 
 
-### Get partner profile
-@router.get("/me", response_model=DeliveryPartnerRead)
-async def get_partner_profile(partner: CurrentPartnerDep):
-    return partner
+@router.get("/shipments/stats", response_model=ShipmentStats)
+async def get_partner_shipment_stats(
+    partner: CurrentPartnerDep,
+    service: ShipmentServiceDep,
+):
+    return await service.stats_for(partner)

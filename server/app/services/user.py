@@ -1,30 +1,31 @@
 from datetime import timedelta
-from typing import Union
+from typing import TypeVar, Union
 from uuid import UUID
 
 import bcrypt
-from pydantic import EmailStr
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import app_settings
 from app.worker.tasks import send_email_with_template
 
 from ..core.exceptions import (
     BadCredentials,
     BadPassword,
     ClientNotVerified,
+    EntityAlreadyExists,
     EntityNotFound,
-    FastShipException,
     InvalidToken,
 )
-from ..database.models import User
+from ..database.models import DeliveryPartner, Seller
 from ..utils import (
+    EMAIL_VERIFY_SALT,
+    PASSWORD_RESET_SALT,
     decode_url_safe_token,
     generate_access_token,
     generate_url_safe_token,
 )
 from .base import BaseService
-from app.config import app_settings
 
 
 def hash_password(password: str) -> str:
@@ -44,24 +45,33 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-class UserService(BaseService):
+UserT = TypeVar("UserT", Seller, DeliveryPartner)
+
+
+class UserService(BaseService[UserT]):
     def __init__(
         self,
-        model: User,
+        model: type[UserT],
         session: AsyncSession,
     ):
         super().__init__(model, session)
 
-    async def _get_by_email(self, email) -> Union[User, None]:
+    async def _get_by_email(self, email: str) -> Union[UserT, None]:
         return await self.session.scalar(
-            select(self.model).where(self.model.email == email),  # type: ignore
+            select(self.model).where(
+                func.lower(self.model.email) == email.strip().lower()  # type: ignore
+            ),
         )
 
     async def verify_email(self, token: str):
-        token_data = decode_url_safe_token(token)
+        token_data = decode_url_safe_token(
+            token,
+            salt=EMAIL_VERIFY_SALT,
+            expiry=timedelta(days=7),
+        )
 
         if not token_data:
-            raise InvalidToken("Invalid token.")
+            raise InvalidToken("This verification link is invalid or has expired.")
 
         user = await self._get(UUID(token_data["id"]))
 
@@ -72,16 +82,14 @@ class UserService(BaseService):
         await self._update(user)  # type: ignore
 
     async def _add_user(self, data: dict, router_prefix: str):
-        existing_user = await self._get_by_email(data["email"])
-
-        if existing_user:
-            raise FastShipException(
-                "This email has been registered. Try again with another email.",
-            )
-
         user_data = dict(data)
+        user_data["email"] = user_data["email"].strip().lower()
+
+        if await self._get_by_email(user_data["email"]):
+            raise EntityAlreadyExists("This email is already registered.")
+
         password = user_data.pop("password", None)
-        if password is None:
+        if not password:
             raise BadPassword("Password is required.")
 
         user = self.model(
@@ -97,7 +105,8 @@ class UserService(BaseService):
                 # ? Email can be skipped as not use in our case
                 # "email": user.email,  # type: ignore
                 "id": str(user.id),  # type: ignore
-            }
+            },
+            salt=EMAIL_VERIFY_SALT,
         )
 
         # * Send registration email with verification link
@@ -106,14 +115,14 @@ class UserService(BaseService):
             subject="Verify Your Account with FastShip",
             context={
                 "username": user.name,  # type: ignore
-                "verification_url": f"http://{app_settings.APP_DOMAIN}/{router_prefix}/verify?token={token}",
+                "verification_url": f"{app_settings.API_URL}/{router_prefix}/verify?token={token}",
             },
             template_name="mail_email_verify.html",
         )
 
         return user
 
-    async def _login(self, email, password) -> str:
+    async def _login(self, email: str, password: str) -> str:
         user = await self._get_by_email(email)
 
         if user is None or not verify_password(
@@ -123,7 +132,9 @@ class UserService(BaseService):
             raise BadCredentials("Invalid email or password.")
 
         if not user.email_verified:
-            raise ClientNotVerified("Email not verified.")
+            raise ClientNotVerified(
+                "Please verify your email first. Check your inbox for the link."
+            )
 
         return generate_access_token(
             data={
@@ -134,17 +145,15 @@ class UserService(BaseService):
             }
         )
 
-    async def send_password_reset_link(self, email: EmailStr, router_prefix: str):
+    async def send_password_reset_link(self, email: str, router_prefix: str):
         user = await self._get_by_email(email)
 
         if not user:
-            raise EntityNotFound(f"{router_prefix.title()} not found.")
+            return
 
         token = generate_url_safe_token(
-            {
-                "id": str(user.id)  # type: ignore
-            },
-            salt="password-reset",
+            {"id": str(user.id)},  # type: ignore
+            salt=PASSWORD_RESET_SALT,
         )
 
         send_email_with_template.delay(
@@ -152,7 +161,7 @@ class UserService(BaseService):
             subject="FastShip Account Password Reset",
             context={
                 "username": user.name,
-                "reset_url": f"http://{app_settings.APP_DOMAIN}{router_prefix}/reset-password-form?token={token}",
+                "reset_url": f"{app_settings.API_URL}{router_prefix}/reset-password-form?token={token}",
             },
             template_name="mail_password_reset.html",
         )
@@ -160,11 +169,11 @@ class UserService(BaseService):
     async def reset_password(self, token: str, password: str) -> bool:
         token_data = decode_url_safe_token(
             token,
-            salt="password-reset",
+            salt=PASSWORD_RESET_SALT,
             expiry=timedelta(days=1),
         )
 
-        if not token_data:
+        if not token_data or not (8 <= len(password) <= 72):
             return False
 
         user = await self._get(UUID(token_data["id"]))  # type: ignore

@@ -1,13 +1,15 @@
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class BaseSeller(BaseModel):
-    name: str
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str = Field(min_length=1, max_length=60)
     email: EmailStr
-    address: str
-    zip_code: int
+    address: str = Field(min_length=1, max_length=120)
+    zip_code: int = Field(ge=1, le=999_999)
 
 
 class SellerRead(BaseSeller):
@@ -15,10 +17,10 @@ class SellerRead(BaseSeller):
 
 
 class SellerCreate(BaseSeller):
-    password: str
+    password: str = Field(min_length=8, max_length=72)
 
 
 class SellerUpdate(BaseModel):
-    name: Optional[str] = Field(default=None)
-    address: Optional[str] = Field(default=None)
-    zip_code: Optional[int] = Field(default=None)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    address: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    zip_code: Optional[int] = Field(default=None, ge=1, le=999_999)
