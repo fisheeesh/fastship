@@ -1,0 +1,111 @@
+name: fastship
+
+x-api-env: &api-env
+  POSTGRES_SERVER: db
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: ${POSTGRES_USER:-fastship}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fastship}
+  POSTGRES_DB: ${POSTGRES_DB:-fastship}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  JWT_SECRET: ${JWT_SECRET:-local-only-secret-change-me}
+  JWT_ALGORITHM: HS256
+  MAIL_SERVER: ${MAIL_SERVER:-mailpit}
+  MAIL_PORT: ${MAIL_PORT:-1025}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:-noreply@fastship.dev}
+  MAIL_FROM_NAME: ${MAIL_FROM_NAME:-FastShip}
+  MAIL_STARTTLS: ${MAIL_STARTTLS:-false}
+  MAIL_SSL_TLS: ${MAIL_SSL_TLS:-false}
+  USE_CREDENTIALS: ${USE_CREDENTIALS:-false}
+  VALIDATE_CERTS: ${VALIDATE_CERTS:-false}
+  THAIBULKSMS_API_KEY: ${THAIBULKSMS_API_KEY:-}
+  THAIBULKSMS_API_SECRET: ${THAIBULKSMS_API_SECRET:-}
+  THAIBULKSMS_SENDER: ${THAIBULKSMS_SENDER:-}
+  API_URL: ${API_URL:-http://localhost:8000}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+  CONTACT_EMAIL: ${CONTACT_EMAIL:-hello@fastship.dev}
+  LOGTAIL_SOURCE_TOKEN: ${LOGTAIL_SOURCE_TOKEN:-}
+  LOGTAIL_HOST: ${LOGTAIL_HOST:-}
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fastship}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fastship}
+      POSTGRES_DB: ${POSTGRES_DB:-fastship}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./server
+    image: fastship-api
+    environment: *api-env
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  worker:
+    image: fastship-api
+    command: ["celery", "-A", "app.worker.tasks", "worker", "--loglevel=info"]
+    environment: *api-env
+    depends_on:
+      api:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+  ui:
+    build:
+      context: ./ui
+      args:
+        VITE_API_URL: ${API_URL:-http://localhost:8000}
+        VITE_MAILPIT_URL: ${VITE_MAILPIT_URL-http://localhost:8025}
+        VITE_SHOW_DEMO_ACCOUNTS: ${VITE_SHOW_DEMO_ACCOUNTS:-true}
+    image: fastship-ui
+    ports:
+      - "5173:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
