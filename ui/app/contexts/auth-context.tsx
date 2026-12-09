@@ -1,87 +1,117 @@
-import { createContext, useEffect, useState } from "react";
-import { useNavigate } from "react-router";
-import { toast } from "sonner";
-import api from "~/lib/api";
+import { useQueryClient } from "@tanstack/react-query"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { useNavigate } from "react-router"
 
-type UserType = "seller" | "partner"
+import api, { SESSION_EXPIRED_EVENT } from "~/lib/api"
 
-interface AuthContextType {
-    token?: string | null
-    user?: UserType
-    login: (user_type: UserType, email: string, password: string) => Promise<void>
-    logout: () => Promise<void>
+export type Role = "seller" | "partner"
+
+type Session = { token: string; role: Role; name: string }
+
+type AuthStatus = "loading" | "authenticated" | "anonymous"
+
+interface AuthContextValue {
+  status: AuthStatus
+  session: Session | null
+  login: (role: Role, email: string, password: string) => Promise<void>
+  logout: () => Promise<void>
 }
 
-const AuthContext = createContext<AuthContextType>({
-    token: null,
-    login: async () => { },
-    logout: async () => { },
-})
+const STORAGE_KEY = "fastship.session"
 
-function AuthProvider({ children }: { children: React.ReactNode }) {
-    const [token, setToken] = useState<string | null>()
-    const [user, setUser] = useState<UserType>()
-    const navigate = useNavigate()
+const AuthContext = createContext<AuthContextValue | null>(null)
 
-    // ? check whether user is already login or not
-    useEffect(() => {
-        const token = localStorage.getItem("token")
-
-        if (token) {
-            setToken(token)
-            setUser(localStorage.getItem("user") as UserType)
-            api.setSecurityData(token)
-        }
-        else {
-            setToken(null)
-        }
-    }, [])
-
-    const login = async (user_type: UserType, email: string, password: string) => {
-        try {
-            const loginUser = user_type === 'seller' ? api.seller.loginSeller : api.partner.loginDeliveryPartner
-            const { data } = await loginUser({
-                username: email,
-                password
-            })
-
-            if (data?.access_token) {
-                setToken(data.access_token)
-                setUser(user_type)
-                api.setSecurityData(data.access_token)
-                // ? store in localStorage for persistence
-                localStorage.setItem("token", data.access_token)
-                localStorage.setItem("user", user_type)
-
-                toast.success("Success", {
-                    description: "Successfully logged in."
-                })
-                navigate("/dashboard")
-            }
-        } catch (error) {
-            console.log(error)
-            toast.error("Error", {
-                description: "Login faild. Please check your credentails."
-            })
-
-        }
-    }
-
-    const logout = async () => {
-        await api.seller.logoutSeller()
-        setToken(null)
-        setUser(undefined)
-        api.setSecurityData(null)
-        // ? remove from localStorage after logout
-        localStorage.removeItem("token")
-        localStorage.removeItem("user")
-    }
-
-    return (
-        <AuthContext.Provider value={{ token, user, login, logout }}>
-            {token === undefined ? <div>Loading...</div> : children}
-        </AuthContext.Provider>
-    )
+function nameFromToken(token: string) {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))
+    return typeof payload?.user?.name === "string" ? payload.user.name : ""
+  } catch {
+    return ""
+  }
 }
 
-export { AuthProvider, AuthContext, type AuthContextType, type UserType }
+function readSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return null
+    const session = JSON.parse(raw) as Session
+    return session.token && (session.role === "seller" || session.role === "partner")
+      ? session
+      : null
+  } catch {
+    return null
+  }
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null)
+  const [status, setStatus] = useState<AuthStatus>("loading")
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+
+  const applySession = useCallback((next: Session | null) => {
+    setSession(next)
+    setStatus(next ? "authenticated" : "anonymous")
+    api.setSecurityData(next?.token ?? null)
+    // ? store in localStorage for persistence
+    if (next) localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    // ? remove from localStorage after logout
+    else localStorage.removeItem(STORAGE_KEY)
+  }, [])
+
+  // ? check whether user is already login or not
+  useEffect(() => {
+    applySession(readSession())
+  }, [applySession])
+
+  useEffect(() => {
+    const onExpired = () => {
+      applySession(null)
+      queryClient.clear()
+      navigate("/login?expired=1")
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired)
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
+  }, [applySession, navigate, queryClient])
+
+  const login = useCallback(
+    async (role: Role, email: string, password: string) => {
+      const request = role === "seller" ? api.seller.loginSeller : api.partner.loginDeliveryPartner
+      const { data } = await request({ username: email, password })
+      applySession({ token: data.access_token, role, name: nameFromToken(data.access_token) })
+      queryClient.clear()
+    },
+    [applySession, queryClient],
+  )
+
+  const logout = useCallback(async () => {
+    const role = session?.role
+    try {
+      if (role === "seller") await api.seller.logoutSeller()
+      if (role === "partner") await api.partner.logoutDeliveryPartner()
+    } catch {
+    }
+    applySession(null)
+    queryClient.clear()
+    navigate("/login")
+  }, [applySession, navigate, queryClient, session?.role])
+
+  const value = useMemo(
+    () => ({ status, session, login, logout }),
+    [status, session, login, logout],
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext)
+  if (!context) throw new Error("useAuth must be used inside <AuthProvider>")
+  return context
+}
+
+export function useSession() {
+  const { session } = useAuth()
+  if (!session) throw new Error("useSession needs an authenticated session")
+  return session
+}

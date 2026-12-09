@@ -24,6 +24,12 @@ export enum TagName {
   Documents = "documents",
 }
 
+/** SortOrder */
+export enum SortOrder {
+  Asc = "asc",
+  Desc = "desc",
+}
+
 /** ShipmentStatus */
 export enum ShipmentStatus {
   Placed = "placed",
@@ -83,12 +89,6 @@ export interface BodyLoginSeller {
   client_secret?: string | null;
 }
 
-/** Body_reset_password */
-export interface BodyResetPassword {
-  /** Password */
-  password: string;
-}
-
 /** Body_submit_review */
 export interface BodySubmitReview {
   /**
@@ -101,44 +101,114 @@ export interface BodySubmitReview {
   comment?: string | null;
 }
 
+/** ContactRequest */
+export interface ContactRequest {
+  /**
+   * First Name
+   * @minLength 1
+   * @maxLength 60
+   */
+  first_name: string;
+  /**
+   * Last Name
+   * @maxLength 60
+   * @default ""
+   */
+  last_name?: string;
+  /**
+   * Email
+   * @format email
+   */
+  email: string;
+  /**
+   * Phone
+   * @maxLength 20
+   * @default ""
+   */
+  phone?: string;
+  /**
+   * Message
+   * @minLength 10
+   * @maxLength 2000
+   */
+  message: string;
+}
+
 /** DeliveryPartnerCreate */
 export interface DeliveryPartnerCreate {
-  /** Name */
+  /**
+   * Name
+   * @minLength 1
+   * @maxLength 60
+   */
   name: string;
   /**
    * Email
    * @format email
    */
   email: string;
-  /** Servicable Zip Codes */
+  /**
+   * Servicable Zip Codes
+   * @minItems 1
+   */
   servicable_zip_codes: number[];
-  /** Max Handling Capacity */
+  /**
+   * Max Handling Capacity
+   * @min 1
+   * @max 1000
+   */
   max_handling_capacity: number;
-  /** Password */
+  /**
+   * Password
+   * @minLength 8
+   * @maxLength 72
+   */
   password: string;
 }
 
 /** DeliveryPartnerRead */
 export interface DeliveryPartnerRead {
-  /** Name */
+  /**
+   * Name
+   * @minLength 1
+   * @maxLength 60
+   */
   name: string;
   /**
    * Email
    * @format email
    */
   email: string;
-  /** Servicable Zip Codes */
+  /**
+   * Servicable Zip Codes
+   * @minItems 1
+   */
   servicable_zip_codes: number[];
-  /** Max Handling Capacity */
+  /**
+   * Max Handling Capacity
+   * @min 1
+   * @max 1000
+   */
   max_handling_capacity: number;
 }
 
-/** DeliveryPartnerUPdate */
-export interface DeliveryPartnerUPdate {
+/** DeliveryPartnerUpdate */
+export interface DeliveryPartnerUpdate {
+  /** Name */
+  name?: string | null;
   /** Servicable Zip Codes */
   servicable_zip_codes?: number[] | null;
   /** Max Handling Capacity */
   max_handling_capacity?: number | null;
+}
+
+/** ForgotPasswordRequest */
+export interface ForgotPasswordRequest {
+  /**
+   * Email
+   * @format email
+   */
+  email: string;
 }
 
 /** HTTPValidationError */
@@ -147,35 +217,69 @@ export interface HTTPValidationError {
   detail?: ValidationError[];
 }
 
+/** Message */
+export interface Message {
+  /** Detail */
+  detail: string;
+}
+
 /** SellerCreate */
 export interface SellerCreate {
-  /** Name */
+  /**
+   * Name
+   * @minLength 1
+   * @maxLength 60
+   */
   name: string;
   /**
    * Email
    * @format email
    */
   email: string;
-  /** Address */
+  /**
+   * Address
+   * @minLength 1
+   * @maxLength 120
+   */
   address: string;
-  /** Zip Code */
+  /**
+   * Zip Code
+   * @min 1
+   * @max 999999
+   */
   zip_code: number;
-  /** Password */
+  /**
+   * Password
+   * @minLength 8
+   * @maxLength 72
+   */
   password: string;
 }
 
 /** SellerRead */
 export interface SellerRead {
-  /** Name */
+  /**
+   * Name
+   * @minLength 1
+   * @maxLength 60
+   */
   name: string;
   /**
    * Email
    * @format email
    */
   email: string;
-  /** Address */
+  /**
+   * Address
+   * @minLength 1
+   * @maxLength 120
+   */
   address: string;
-  /** Zip Code */
+  /**
+   * Zip Code
+   * @min 1
+   * @max 999999
+   */
   zip_code: number;
 }
 
@@ -193,6 +297,7 @@ export interface SellerUpdate {
 export interface ShipmentCreate {
   /**
    * Content
+   * @minLength 1
    * @maxLength 30
    */
   content: string;
@@ -202,7 +307,11 @@ export interface ShipmentCreate {
    * @max 25
    */
   weight: number;
-  /** Destination */
+  /**
+   * Destination
+   * @min 1
+   * @max 999999
+   */
   destination: number;
   /**
    * Client Contact Email
@@ -213,8 +322,8 @@ export interface ShipmentCreate {
   client_contact_phone?: string | null;
 }
 
-/** ShipmentEvent */
-export interface ShipmentEvent {
+/** ShipmentEventRead */
+export interface ShipmentEventRead {
   /**
    * Id
    * @format uuid
@@ -230,17 +339,27 @@ export interface ShipmentEvent {
   status: ShipmentStatus;
   /** Description */
   description?: string | null;
-  /**
-   * Shipment Id
-   * @format uuid
-   */
-  shipment_id: string;
+}
+
+/** ShipmentPage */
+export interface ShipmentPage {
+  /** Items */
+  items: ShipmentRead[];
+  /** Total */
+  total: number;
+  /** Page */
+  page: number;
+  /** Page Size */
+  page_size: number;
+  /** Total Pages */
+  total_pages: number;
 }
 
 /** ShipmentRead */
 export interface ShipmentRead {
   /**
    * Content
+   * @minLength 1
    * @maxLength 30
    */
   content: string;
@@ -250,19 +369,45 @@ export interface ShipmentRead {
    * @max 25
    */
   weight: number;
-  /** Destination */
+  /**
+   * Destination
+   * @min 1
+   * @max 999999
+   */
   destination: number;
   /**
    * Id
    * @format uuid
    */
   id: string;
-  /** Timeline */
-  timeline: ShipmentEvent[];
+  status: ShipmentStatus | null;
+  /**
+   * Created At
+   * @format date-time
+   */
+  created_at: string;
   /** Estimated Delivery */
   estimated_delivery: string | null;
+  /** Timeline */
+  timeline: ShipmentEventRead[];
   /** Tags */
   tags: TagRead[];
+}
+
+/** ShipmentStats */
+export interface ShipmentStats {
+  /** Total */
+  total: number;
+  /** Placed */
+  placed: number;
+  /** In Transit */
+  in_transit: number;
+  /** Out For Delivery */
+  out_for_delivery: number;
+  /** Delivered */
+  delivered: number;
+  /** Cancelled */
+  cancelled: number;
 }
 
 /** ShipmentUpdate */
@@ -484,39 +629,25 @@ export class HttpClient<SecurityDataType = unknown> {
 
 /**
  * @title FastShip
- * @version 0.1.0
- * @termsOfService https://fastship.com/terms
- * @contact FastShip Support <support@fastship.com> (https://fastship.com/support)
+ * @version 1.0.0
  *
  *
- * Delivery Management System for sellers and delivery agents.
+ * Delivery management API for sellers and delivery partners.
+ *
  * ### Seller
- * - Submit shipment efforlessly
- * - Share tracking links with customers
+ * - Create shipments, a delivery partner is assigned automatically
+ * - Track, cancel and tag shipments, share tracking links with customers
  *
- * ### Delivery Agent
- * - Auto accept shipments
- * - Track and update shipment status
- * - Email and SMS notifications
+ * ### Delivery partner
+ * - See assigned shipments and update their status (QR scan friendly)
+ * - Deliver with a one-time code the customer receives by SMS or email
+ *
+ * ### Customer
+ * - Email updates at every step, a public tracking page and a review link
  */
 export class Api<
   SecurityDataType extends unknown,
 > extends HttpClient<SecurityDataType> {
-  /**
-   * No description
-   *
-   * @name ReadRoot
-   * @summary Read Root
-   * @request GET:/
-   */
-  readRoot = (params: RequestParams = {}) =>
-    this.request<any, any>({
-      path: `/`,
-      method: "GET",
-      format: "json",
-      ...params,
-    });
-
   shipment = {
     /**
      * No description
@@ -584,7 +715,7 @@ export class Api<
       data: ShipmentUpdate,
       params: RequestParams = {},
     ) =>
-      this.request<ShipmentRead, HTTPValidationError>({
+      this.request<ShipmentRead, void | HTTPValidationError>({
         path: `/shipment/`,
         method: "PATCH",
         query: query,
@@ -626,6 +757,22 @@ export class Api<
      * No description
      *
      * @tags Shipment
+     * @name GetShipmentByTrackingId
+     * @summary Get Shipment By Tracking Id
+     * @request GET:/shipment/tracking/{tracking_id}
+     */
+    getShipmentByTrackingId: (trackingId: string, params: RequestParams = {}) =>
+      this.request<ShipmentRead, HTTPValidationError>({
+        path: `/shipment/tracking/${trackingId}`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Shipment
      * @name CancelShipment
      * @summary Cancel Shipment
      * @request POST:/shipment/cancel
@@ -654,29 +801,6 @@ export class Api<
      * No description
      *
      * @tags Shipment
-     * @name GetReviewForm
-     * @summary Get Review Form
-     * @request GET:/shipment/review-form
-     */
-    getReviewForm: (
-      query: {
-        /** Token */
-        token: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<any, HTTPValidationError>({
-        path: `/shipment/review-form`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Shipment
      * @name SubmitReview
      * @summary Submit Review
      * @request POST:/shipment/review
@@ -689,7 +813,7 @@ export class Api<
       data: BodySubmitReview,
       params: RequestParams = {},
     ) =>
-      this.request<any, HTTPValidationError>({
+      this.request<Message, HTTPValidationError>({
         path: `/shipment/review`,
         method: "POST",
         query: query,
@@ -705,7 +829,8 @@ export class Api<
      * @tags Shipment
      * @name AddTagToShipment
      * @summary Add Tag To Shipment
-     * @request GET:/shipment/tag
+     * @request POST:/shipment/tag
+     * @secure
      */
     addTagToShipment: (
       query: {
@@ -720,8 +845,9 @@ export class Api<
     ) =>
       this.request<ShipmentRead, HTTPValidationError>({
         path: `/shipment/tag`,
-        method: "GET",
+        method: "POST",
         query: query,
+        secure: true,
         format: "json",
         ...params,
       }),
@@ -733,6 +859,7 @@ export class Api<
      * @name RemoveTagFromShipment
      * @summary Remove Tag From Shipment
      * @request DELETE:/shipment/tag
+     * @secure
      */
     removeTagFromShipment: (
       query: {
@@ -749,6 +876,7 @@ export class Api<
         path: `/shipment/tag`,
         method: "DELETE",
         query: query,
+        secure: true,
         format: "json",
         ...params,
       }),
@@ -760,6 +888,7 @@ export class Api<
      * @name GetShipmentsWithTag
      * @summary Get Shipments With Tag
      * @request GET:/shipment/tagged
+     * @secure
      */
     getShipmentsWithTag: (
       query: {
@@ -771,70 +900,12 @@ export class Api<
         path: `/shipment/tagged`,
         method: "GET",
         query: query,
+        secure: true,
         format: "json",
         ...params,
       }),
   };
   seller = {
-    /**
-     * No description
-     *
-     * @tags Seller
-     * @name GetSeller
-     * @summary Get Seller
-     * @request GET:/seller/
-     * @secure
-     */
-    getSeller: (
-      query: {
-        /**
-         * Id
-         * @format uuid
-         */
-        id: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<SellerRead, HTTPValidationError>({
-        path: `/seller/`,
-        method: "GET",
-        query: query,
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Seller
-     * @name UpdateSeller
-     * @summary Update Seller
-     * @request PATCH:/seller/
-     * @secure
-     */
-    updateSeller: (
-      query: {
-        /**
-         * Id
-         * @format uuid
-         */
-        id: string;
-      },
-      data: SellerUpdate,
-      params: RequestParams = {},
-    ) =>
-      this.request<any, HTTPValidationError>({
-        path: `/seller/`,
-        method: "PATCH",
-        query: query,
-        body: data,
-        secure: true,
-        type: ContentType.Json,
-        format: "json",
-        ...params,
-      }),
-
     /**
      * No description
      *
@@ -893,21 +964,18 @@ export class Api<
      * No description
      *
      * @tags Seller
-     * @name VerifySerllerEmail
-     * @summary Verify Serller Email
-     * @request GET:/seller/verify
+     * @name UpdateSellerProfile
+     * @summary Update Seller Profile
+     * @request PATCH:/seller/me
+     * @secure
      */
-    verifySerllerEmail: (
-      query: {
-        /** Token */
-        token: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<any, HTTPValidationError>({
-        path: `/seller/verify`,
-        method: "GET",
-        query: query,
+    updateSellerProfile: (data: SellerUpdate, params: RequestParams = {}) =>
+      this.request<SellerRead, HTTPValidationError>({
+        path: `/seller/me`,
+        method: "PATCH",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
         format: "json",
         ...params,
       }),
@@ -918,13 +986,13 @@ export class Api<
      * @tags Seller
      * @name LogoutSeller
      * @summary Logout Seller
-     * @request GET:/seller/logout
+     * @request POST:/seller/logout
      * @secure
      */
     logoutSeller: (params: RequestParams = {}) =>
-      this.request<any, any>({
+      this.request<Message, any>({
         path: `/seller/logout`,
-        method: "GET",
+        method: "POST",
         secure: true,
         format: "json",
         ...params,
@@ -934,91 +1002,19 @@ export class Api<
      * No description
      *
      * @tags Seller
-     * @name AuthCheck
-     * @summary Auth Check
-     * @request GET:/seller/auth-check
-     * @secure
-     */
-    authCheck: (params: RequestParams = {}) =>
-      this.request<SellerRead, any>({
-        path: `/seller/auth-check`,
-        method: "GET",
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Seller
-     * @name ForgortPassword
-     * @summary Forgort Password
+     * @name ForgotSellerPassword
+     * @summary Forgot Seller Password
      * @request POST:/seller/forgot-password
      */
-    forgortPassword: (
-      query: {
-        /**
-         * Email
-         * @format email
-         */
-        email: string;
-      },
+    forgotSellerPassword: (
+      data: ForgotPasswordRequest,
       params: RequestParams = {},
     ) =>
-      this.request<any, HTTPValidationError>({
+      this.request<Message, HTTPValidationError>({
         path: `/seller/forgot-password`,
         method: "POST",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Seller
-     * @name GetResetPasswordForm
-     * @summary Get Reset Password Form
-     * @request GET:/seller/reset-password-form
-     */
-    getResetPasswordForm: (
-      query: {
-        /** Token */
-        token: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<any, HTTPValidationError>({
-        path: `/seller/reset-password-form`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Seller
-     * @name ResetPassword
-     * @summary Reset Password
-     * @request POST:/seller/reset-password
-     */
-    resetPassword: (
-      query: {
-        /** Token */
-        token: string;
-      },
-      data: BodyResetPassword,
-      params: RequestParams = {},
-    ) =>
-      this.request<any, HTTPValidationError>({
-        path: `/seller/reset-password`,
-        method: "POST",
-        query: query,
         body: data,
-        type: ContentType.UrlEncoded,
+        type: ContentType.Json,
         format: "json",
         ...params,
       }),
@@ -1027,14 +1023,54 @@ export class Api<
      * No description
      *
      * @tags Seller
-     * @name GetShipments
-     * @summary Get Shipments
+     * @name GetSellerShipments
+     * @summary Get Seller Shipments
      * @request GET:/seller/shipments
      * @secure
      */
-    getShipments: (params: RequestParams = {}) =>
-      this.request<ShipmentRead[], any>({
+    getSellerShipments: (
+      query?: {
+        /**
+         * Page
+         * @min 1
+         * @default 1
+         */
+        page?: number;
+        /**
+         * Page Size
+         * @min 1
+         * @max 100
+         * @default 10
+         */
+        page_size?: number;
+        /** @default "desc" */
+        order?: SortOrder;
+        /** Status */
+        status?: ShipmentStatus | null;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ShipmentPage, HTTPValidationError>({
         path: `/seller/shipments`,
+        method: "GET",
+        query: query,
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Seller
+     * @name GetSellerShipmentStats
+     * @summary Get Seller Shipment Stats
+     * @request GET:/seller/shipments/stats
+     * @secure
+     */
+    getSellerShipmentStats: (params: RequestParams = {}) =>
+      this.request<ShipmentStats, any>({
+        path: `/seller/shipments/stats`,
         method: "GET",
         secure: true,
         format: "json",
@@ -1067,29 +1103,6 @@ export class Api<
      * No description
      *
      * @tags Delivery Partner
-     * @name VerifyPartnerEmail
-     * @summary Verify Partner Email
-     * @request GET:/partner/verify
-     */
-    verifyPartnerEmail: (
-      query: {
-        /** Token */
-        token: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<any, HTTPValidationError>({
-        path: `/partner/verify`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Delivery Partner
      * @name LoginDeliveryPartner
      * @summary Login Delivery Partner
      * @request POST:/partner/login
@@ -1111,18 +1124,36 @@ export class Api<
      * No description
      *
      * @tags Delivery Partner
-     * @name UpdateDeliveryPartner
-     * @summary Update Delivery Partner
-     * @request POST:/partner/
+     * @name GetPartnerProfile
+     * @summary Get Partner Profile
+     * @request GET:/partner/me
      * @secure
      */
-    updateDeliveryPartner: (
-      data: DeliveryPartnerUPdate,
+    getPartnerProfile: (params: RequestParams = {}) =>
+      this.request<DeliveryPartnerRead, any>({
+        path: `/partner/me`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Delivery Partner
+     * @name UpdatePartnerProfile
+     * @summary Update Partner Profile
+     * @request PATCH:/partner/me
+     * @secure
+     */
+    updatePartnerProfile: (
+      data: DeliveryPartnerUpdate,
       params: RequestParams = {},
     ) =>
       this.request<DeliveryPartnerRead, HTTPValidationError>({
-        path: `/partner/`,
-        method: "POST",
+        path: `/partner/me`,
+        method: "PATCH",
         body: data,
         secure: true,
         type: ContentType.Json,
@@ -1140,7 +1171,7 @@ export class Api<
      * @secure
      */
     logoutDeliveryPartner: (params: RequestParams = {}) =>
-      this.request<any, any>({
+      this.request<Message, any>({
         path: `/partner/logout`,
         method: "POST",
         secure: true,
@@ -1152,24 +1183,19 @@ export class Api<
      * No description
      *
      * @tags Delivery Partner
-     * @name ForgotPassword
-     * @summary Forgot Password
+     * @name ForgotPartnerPassword
+     * @summary Forgot Partner Password
      * @request POST:/partner/forgot-password
      */
-    forgotPassword: (
-      query: {
-        /**
-         * Email
-         * @format email
-         */
-        email: string;
-      },
+    forgotPartnerPassword: (
+      data: ForgotPasswordRequest,
       params: RequestParams = {},
     ) =>
-      this.request<any, HTTPValidationError>({
+      this.request<Message, HTTPValidationError>({
         path: `/partner/forgot-password`,
         method: "POST",
-        query: query,
+        body: data,
+        type: ContentType.Json,
         format: "json",
         ...params,
       }),
@@ -1178,63 +1204,37 @@ export class Api<
      * No description
      *
      * @tags Delivery Partner
-     * @name GetResetPasswordForm
-     * @summary Get Reset Password Form
-     * @request GET:/partner/reset-password-form
-     */
-    getResetPasswordForm: (
-      query: {
-        /** Token */
-        token: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<any, HTTPValidationError>({
-        path: `/partner/reset-password-form`,
-        method: "GET",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Delivery Partner
-     * @name ResetPassword
-     * @summary Reset Password
-     * @request POST:/partner/reset-password
-     */
-    resetPassword: (
-      query: {
-        /** Token */
-        token: string;
-        /** Password */
-        password: string;
-      },
-      params: RequestParams = {},
-    ) =>
-      this.request<any, HTTPValidationError>({
-        path: `/partner/reset-password`,
-        method: "POST",
-        query: query,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Delivery Partner
-     * @name GetShipments
-     * @summary Get Shipments
+     * @name GetPartnerShipments
+     * @summary Get Partner Shipments
      * @request GET:/partner/shipments
      * @secure
      */
-    getShipments: (params: RequestParams = {}) =>
-      this.request<ShipmentRead[], any>({
+    getPartnerShipments: (
+      query?: {
+        /**
+         * Page
+         * @min 1
+         * @default 1
+         */
+        page?: number;
+        /**
+         * Page Size
+         * @min 1
+         * @max 100
+         * @default 10
+         */
+        page_size?: number;
+        /** @default "desc" */
+        order?: SortOrder;
+        /** Status */
+        status?: ShipmentStatus | null;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ShipmentPage, HTTPValidationError>({
         path: `/partner/shipments`,
         method: "GET",
+        query: query,
         secure: true,
         format: "json",
         ...params,
@@ -1244,79 +1244,35 @@ export class Api<
      * No description
      *
      * @tags Delivery Partner
-     * @name GetPartnerProfile
-     * @summary Get Partner Profile
-     * @request GET:/partner/me
+     * @name GetPartnerShipmentStats
+     * @summary Get Partner Shipment Stats
+     * @request GET:/partner/shipments/stats
      * @secure
      */
-    getPartnerProfile: (params: RequestParams = {}) =>
-      this.request<DeliveryPartnerRead, any>({
-        path: `/partner/me`,
+    getPartnerShipmentStats: (params: RequestParams = {}) =>
+      this.request<ShipmentStats, any>({
+        path: `/partner/shipments/stats`,
         method: "GET",
         secure: true,
         format: "json",
         ...params,
       }),
   };
-  mail = {
+  contact = {
     /**
      * No description
      *
-     * @name SendTestMail
-     * @summary Send Test Mail
-     * @request GET:/mail
+     * @tags General
+     * @name SendContactMessage
+     * @summary Send Contact Message
+     * @request POST:/contact
      */
-    sendTestMail: (params: RequestParams = {}) =>
-      this.request<any, any>({
-        path: `/mail`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-  };
-  custom = {
-    /**
-     * No description
-     *
-     * @name GetCustomReponse
-     * @summary Get Custom Reponse
-     * @request GET:/custom
-     */
-    getCustomReponse: (params: RequestParams = {}) =>
-      this.request<any, void>({
-        path: `/custom`,
-        method: "GET",
-        ...params,
-      }),
-  };
-  customNew = {
-    /**
-     * No description
-     *
-     * @name GetNewData
-     * @summary Get New Data
-     * @request GET:/custom-new
-     */
-    getNewData: (params: RequestParams = {}) =>
-      this.request<any, any>({
-        path: `/custom-new`,
-        method: "GET",
-        format: "json",
-        ...params,
-      }),
-  };
-  test = {
-    /**
-     * No description
-     *
-     * @name Test
-     * @summary Test
-     * @request GET:/test
-     */
-    test: (params: RequestParams = {}) =>
-      this.request<any, any>({
-        path: `/test`,
-        method: "GET",
+    sendContactMessage: (data: ContactRequest, params: RequestParams = {}) =>
+      this.request<Message, HTTPValidationError>({
+        path: `/contact`,
+        method: "POST",
+        body: data,
+        type: ContentType.Json,
         format: "json",
         ...params,
       }),
