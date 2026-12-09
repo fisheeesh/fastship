@@ -1,10 +1,6 @@
-<body>
-    <p>We're delighted to have delivered your order with {{ seller }}.
-        Your package has been collected by you. Please share your experience and submit a review using below link: </p>
-    <a href="{{review_url}}"
-        style="color: #8a2be2;background-color: #e6d2f9;font-size: 16px;padding: .5em 1em;border-radius: .45em;margin-top: 1em;display: block;width: fit-content;">
-        Submit Revivew
-    </a>
-    <br>
-    <p>Powered by FastShip</p>
-</body>
+{% extends "mail_base.html" %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;">Delivered</h1>
+<p style="margin:0 0 24px;">Your order from <strong>{{ seller }}</strong> has been delivered. How did it go? It takes ten seconds.</p>
+<a href="{{ review_url }}" style="display:inline-block;background:#1f4e8c;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:8px;">Rate your delivery</a>
+{% endblock %}
