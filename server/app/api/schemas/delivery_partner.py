@@ -1,4 +1,4 @@
-from typing import Union
+from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -6,10 +6,10 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class BaseDeliveryPartner(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    name: str
+    name: str = Field(min_length=1, max_length=60)
     email: EmailStr
-    servicable_zip_codes: list[int]
-    max_handling_capacity: int
+    servicable_zip_codes: list[int] = Field(min_length=1)
+    max_handling_capacity: int = Field(ge=1, le=1000)
 
 
 class DeliveryPartnerRead(BaseDeliveryPartner):
@@ -17,20 +17,10 @@ class DeliveryPartnerRead(BaseDeliveryPartner):
 
 
 class DeliveryPartnerCreate(BaseDeliveryPartner):
-    password: str
+    password: str = Field(min_length=8, max_length=72)
 
 
-class DeliveryPartnerUPdate(BaseModel):
-    servicable_zip_codes: Union[list[int], None] = Field(default=None)
-    max_handling_capacity: Union[int, None] = Field(default=None)
-
-
-class Shipment(BaseModel):
-    content: str
-
-
-class DeliveryPartnerShipments(BaseModel):
-    shipments: list[Shipment]
-    total_shipments: int
-    page: int
-    total_pages: int
+class DeliveryPartnerUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    servicable_zip_codes: Optional[list[int]] = Field(default=None, min_length=1)
+    max_handling_capacity: Optional[int] = Field(default=None, ge=1, le=1000)

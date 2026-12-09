@@ -1,24 +1,22 @@
-from time import sleep
+import logging
 
-from celery import Celery  # type: ignore
-from asgiref.sync import async_to_sync
-from fastapi_mail import ConnectionConfig, FastMail, MessageSchema, MessageType
 import httpx
+from asgiref.sync import async_to_sync
+from celery import Celery  # type: ignore
+from fastapi_mail import ConnectionConfig, FastMail, MessageSchema, MessageType
 from pydantic import EmailStr
+
 from app.config import db_settings, notification_settings
+
 from ..utils import TEMPLATE_DIR
+
+logger = logging.getLogger("fastship.worker")
 
 _THAIBULKSMS_URL = "https://api-v2.thaibulksms.com/sms"
 
 fast_mail = FastMail(
     ConnectionConfig(
-        **notification_settings.model_dump(
-            exclude=[
-                "THAIBULKSMS_API_KEY",
-                "THAIBULKSMS_API_SECRET",
-                "THAIBULKSMS_SENDER",
-            ],  # type: ignore
-        ),
+        **notification_settings.mail_connection(),
         TEMPLATE_FOLDER=TEMPLATE_DIR,
     )
 )
@@ -35,27 +33,17 @@ app = Celery(
     # ? A place to store return func resopnse data and send it back to api server
     backend=db_settings.REDIS_URL(9),
 )
+app.conf.update(
+    broker_connection_retry_on_startup=True,
+    result_expires=3600,
+)
 
 
-@app.task
-def send_mail(
-    recipients: list[str],
-    subject: str,
-    body: str,
-):
-    send_message(
-        MessageSchema(
-            recipients=recipients,  # type: ignore
-            subject=subject,
-            body=body,
-            subtype=MessageType.plain,
-        )
-    )
-
-    return "Message Sent!"
-
-
-@app.task
+@app.task(
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    max_retries=3,
+)
 def send_email_with_template(
     recipients: list[EmailStr],
     subject: str,
@@ -72,9 +60,11 @@ def send_email_with_template(
         template_name=template_name,
     )
 
+    return f"Sent '{subject}' to {len(recipients)} recipient(s)"
+
 
 async def _send_sms_request(to: str, body: str):
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=10) as client:
         response = await client.post(
             _THAIBULKSMS_URL,
             headers={
@@ -87,8 +77,8 @@ async def _send_sms_request(to: str, body: str):
                 "sender": notification_settings.THAIBULKSMS_SENDER,
             },
             auth=(
-                notification_settings.THAIBULKSMS_API_KEY,
-                notification_settings.THAIBULKSMS_API_SECRET,
+                notification_settings.THAIBULKSMS_API_KEY or "",
+                notification_settings.THAIBULKSMS_API_SECRET or "",
             ),
         )
         response.raise_for_status()
@@ -99,24 +89,16 @@ send_sms_request = async_to_sync(_send_sms_request)
 
 @app.task
 def send_sms(to: str, body: str):
+    if not notification_settings.sms_enabled:
+        logger.warning("[SMS disabled] to=%s body=%s", to, body)
+        return "SMS disabled"
+
     try:
         send_sms_request(to, body)
-        print(f"[SMS] Sent successfully to {to}")
+        logger.info("[SMS] Sent successfully to %s", to)
+        return "SMS sent"
     except httpx.HTTPStatusError as e:
-        print(f"[SMS] HTTP error {e.response.status_code}: {e.response.text}")
-        print(f"[SMS] Message body was: {body}")
+        logger.error("[SMS] HTTP error %s: %s", e.response.status_code, e.response.text)
     except Exception as e:
-        print(f"[SMS] Failed to send to {to}: {repr(e)}")
-        print(f"[SMS] Message body was: {body}")
-
-
-@app.task
-def add_log(log: str) -> None:
-    with open("file.log", "a") as file:
-        file.write(f"{log}\n")
-
-
-@app.task
-def background_task(name: str, data: dict):
-    sleep(5)
-    return name
+        logger.error("[SMS] Failed to send to %s: %r", to, e)
+    return "SMS failed"

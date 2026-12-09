@@ -1,56 +1,38 @@
 from typing import Annotated
-from uuid import UUID
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, Request, status
+from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.templating import Jinja2Templates
-from pydantic import EmailStr
 
-from app.api.schemas.shipment import ShipmentRead
+from app.api.schemas.shipment import ShipmentPage, ShipmentStats
 from app.api.tag import APITag
 from app.config import app_settings
-from app.core.exceptions import (
-    ClientNotAuthorized,
-    EntityNotFound,
-    InvalidToken,
-    NothingToUpdate,
-)
+from app.core.exceptions import FastShipException
 
-from ...core.security import TokenData, oauth2_scheme_seller
-from ...database.models import Seller
+from ...core.security import TokenData
 from ...database.redis import add_jti_to_blacklist
-from ...utils import TEMPLATE_DIR, decode_acces_token
+from ...utils import TEMPLATE_DIR
 from ..dependencies import (
     CurrentSellerDep,
     SellerServiceDep,
-    SessionDep,
+    ShipmentListParamsDep,
+    ShipmentServiceDep,
     verify_seller_access_token,
 )
+from ..schemas.auth import ForgotPasswordRequest, Message
 from ..schemas.seller import SellerCreate, SellerRead, SellerUpdate
 
 router = APIRouter(prefix="/seller", tags=[APITag.SELLER])
-
-
-### Get a seller info
-@router.get("/", response_model=SellerRead)
-async def get_seller(
-    id: UUID,
-    current_seller: CurrentSellerDep,
-    service: SellerServiceDep,
-):
-    seller = await service._get(id)
-
-    if seller is None:
-        raise EntityNotFound("Seller not found.")
-
-    if seller.id != current_seller.id:
-        raise ClientNotAuthorized("You are not allowed to update this seller.")
-
-    return seller
+templates = Jinja2Templates(TEMPLATE_DIR)
 
 
 ### Register a seller
-@router.post("/signup", response_model=SellerRead)
+@router.post(
+    "/signup",
+    response_model=SellerRead,
+    status_code=status.HTTP_201_CREATED,
+)
 async def register_seller(seller: SellerCreate, service: SellerServiceDep):
     return await service.add(seller)
 
@@ -69,113 +51,72 @@ async def login_seller(
     }
 
 
+### Verify Seller Email
+@router.get("/verify", include_in_schema=False)
+async def verify_seller_email(token: str, service: SellerServiceDep):
+    try:
+        await service.verify_email(token)
+        result = "success"
+    except FastShipException:
+        result = "failed"
+
+    return RedirectResponse(
+        f"{app_settings.FRONTEND_URL}/login?role=seller&verified={result}"
+    )
+
+
 ### Get seller profile
 @router.get("/me", response_model=SellerRead)
 async def get_seller_profile(seller: CurrentSellerDep):
     return seller
 
 
-### Verify Seller Email
-@router.get("/verify")
-async def verify_serller_email(
-    token: str,
+### Update Seller Info
+@router.patch("/me", response_model=SellerRead)
+async def update_seller_profile(
+    seller_update: SellerUpdate,
+    seller: CurrentSellerDep,
     service: SellerServiceDep,
 ):
-    await service.verify_email(token)
-
-    return {"detail": "Your seller account is verified!"}
+    return await service.update(seller, seller_update)
 
 
 ### Logout the seller
-@router.get("/logout")
+@router.post("/logout", response_model=Message)
 async def logout_seller(
     token_data: Annotated[dict, Depends(verify_seller_access_token)],
 ):
-    await add_jti_to_blacklist(token_data["jti"])  # type: ignore
+    await add_jti_to_blacklist(token_data["jti"])
 
-    return {"details": "Successfully logged out as seller. See you again!"}
-
-
-@router.get("/auth-check", response_model=SellerRead)
-async def auth_check(
-    token: Annotated[str, Depends(oauth2_scheme_seller)], session: SessionDep
-):
-    data = decode_acces_token(token)
-
-    if data is None:
-        raise InvalidToken("Invalide access token.")
-
-    user = data.get("user")
-    if not isinstance(user, dict) or "id" not in user:
-        raise InvalidToken("Invalid access token payload.")
-
-    seller = await session.get(Seller, user["id"])
-    if seller is None:
-        raise EntityNotFound("Seller not found.")
-
-    return seller
-
-
-### Update Seller Info
-@router.patch("/")
-async def update_seller(
-    id: UUID,
-    seller_update: SellerUpdate,
-    current_seller: CurrentSellerDep,
-    service: SellerServiceDep,
-):
-    seller = await service._get(id)
-
-    if seller is None:
-        raise EntityNotFound("Seller not found.")
-
-    if seller.id != current_seller.id:
-        raise ClientNotAuthorized("You are not allowed to update this seller.")
-
-    update = seller_update.model_dump(exclude_none=True)
-
-    if not update:
-        raise NothingToUpdate("No data provided to update.")
-
-    # if seller_update.name is not None:
-    #     seller.name = seller_update.name
-    # if seller_update.address is not None:
-    #     seller.address = seller_update.address
-    # if seller_update.zip_code is not None:
-    #     seller.zip_code = seller_update.zip_code
-
-    # return await service._update(seller)  # type: ignore
-    return await service._update(current_seller.sqlmodel_update(update))
+    return {"detail": "Successfully logged out as seller. See you again!"}
 
 
 ### Email Password Reset Link
-@router.post("/forgot-password")
-async def forgort_password(
-    email: EmailStr,
+@router.post("/forgot-password", response_model=Message)
+async def forgot_seller_password(
+    body: ForgotPasswordRequest,
     service: SellerServiceDep,
 ):
-    await service.send_password_reset_link(email, router.prefix)
+    await service.send_password_reset_link(body.email, router.prefix)
 
-    return {"detail": "Check email for password reset link."}
+    return {"detail": "If an account exists for this email, a reset link is on its way."}
 
 
 ### Passwrod Reset Form
-@router.get("/reset-password-form")
-async def get_reset_password_form(request: Request, token: str):
-    templates = Jinja2Templates(TEMPLATE_DIR)
-
+@router.get("/reset-password-form", include_in_schema=False)
+async def get_seller_reset_password_form(request: Request, token: str):
     return templates.TemplateResponse(
         request=request,
         name="password/reset.html",
         context={
-            "reset_url": f"http://{app_settings.APP_DOMAIN}{router.prefix}/reset-password?token={token}"
+            "reset_url": f"{app_settings.API_URL}{router.prefix}/reset-password?token={token}"
         },
     )
 
 
 ### Reset Seller Password
-@router.post("/reset-password")
-async def reset_password(
+@router.post("/reset-password", include_in_schema=False)
+async def reset_seller_password(
     request: Request,
     token: str,
     password: Annotated[str, Form()],
@@ -183,17 +124,28 @@ async def reset_password(
 ):
     is_success = await service.reset_password(token, password)
 
-    templates = Jinja2Templates(TEMPLATE_DIR)
-
     return templates.TemplateResponse(
         request=request,
         name="password/reset_success.html"
         if is_success
         else "password/reset_failed.html",
+        context={"login_url": f"{app_settings.FRONTEND_URL}/login?role=seller"},
     )
 
 
 ### Get all shipments created by the seller
-@router.get("/shipments", response_model=list[ShipmentRead])
-async def get_shipments(seller: CurrentSellerDep):
-    return seller.shipments
+@router.get("/shipments", response_model=ShipmentPage)
+async def get_seller_shipments(
+    seller: CurrentSellerDep,
+    params: ShipmentListParamsDep,
+    service: ShipmentServiceDep,
+):
+    return await service.list_for(seller, params)
+
+
+@router.get("/shipments/stats", response_model=ShipmentStats)
+async def get_seller_shipment_stats(
+    seller: CurrentSellerDep,
+    service: ShipmentServiceDep,
+):
+    return await service.stats_for(seller)

@@ -15,11 +15,7 @@ from app.config import db_settings
 # access to the values within the .ini file in use.
 config = context.config
 
-config.set_main_option(
-    "sqlalchemy.url",
-    # db_settings.POSTGRES_URL,
-    "postgresql+asyncpg://fastship_i8r0_user:Z8UhmOZM6NVe4N5nYeeBj3yP5GCj0C3R@dpg-d806kpn7f7vs73cjthbg-a.singapore-postgres.render.com/fastship_i8r0"
-)
+config.set_main_option("sqlalchemy.url", db_settings.POSTGRES_URL)
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

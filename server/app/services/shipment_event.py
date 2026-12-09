@@ -1,24 +1,24 @@
-from random import randint
+from secrets import randbelow
 from typing import Any, Optional
-from uuid import UUID
 
-from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import app_settings
 from app.worker.tasks import send_email_with_template, send_sms
 
-from ..utils import generate_url_safe_token
-
-from ..database.redis import add_shipment_verification_code
-
 from ..database.models import Shipment, ShipmentEvent, ShipmentStatus
+from ..database.redis import add_shipment_verification_code
+from ..utils import REVIEW_SALT, generate_url_safe_token, tracking_code
 from .base import BaseService
-from app.config import app_settings
 
 
-class ShipmentEventService(BaseService):
+def generate_verification_code() -> int:
+    return 100_000 + randbelow(900_000)
+
+
+class ShipmentEventService(BaseService[ShipmentEvent]):
     def __init__(self, session: AsyncSession):
-        super().__init__(ShipmentEvent, session)  # type: ignore
+        super().__init__(ShipmentEvent, session)
 
     async def add(
         self,
@@ -46,7 +46,7 @@ class ShipmentEventService(BaseService):
 
         await self._notify(shipment, status)
 
-        return await self._add(new_event)  # type: ignore
+        return await self._add(new_event)
 
     async def get_latest_event(self, shipment: Shipment):
         timeline = shipment.timeline
@@ -54,11 +54,6 @@ class ShipmentEventService(BaseService):
         timeline.sort(key=lambda event: event.created_at)
 
         return timeline[-1]
-
-    async def delete_by_shipment(self, shipment_id: UUID) -> None:
-        await self.session.execute(
-            delete(ShipmentEvent).where(ShipmentEvent.shipment_id == shipment_id)  # type: ignore
-        )
 
     def _generate_description(self, status: ShipmentStatus, location: int):
         match status:
@@ -86,16 +81,17 @@ class ShipmentEventService(BaseService):
                 subject = "Your Order is Shipping 🚐"
                 template_name = "mail_placed.html"
                 context = {
-                    "id": shipment.id,
+                    "id": tracking_code(shipment.id),
                     "seller": shipment.seller.name,
                     "partner": shipment.delivery_partner.name,
+                    "tracking_url": f"{app_settings.FRONTEND_URL}/track/{tracking_code(shipment.id)}",
                 }
             case ShipmentStatus.out_for_delivery:
                 subject = "Your Order is Arriving Soon 🔜"
                 template_name = "mail_out_for_delivery.html"
                 context = {}
 
-                code = randint(100_000, 999_999)
+                code = generate_verification_code()
                 await add_shipment_verification_code(shipment.id, code)
 
                 if shipment.client_contact_phone:
@@ -106,18 +102,23 @@ class ShipmentEventService(BaseService):
                 else:
                     context = {"verification_code": code}
             case ShipmentStatus.delivered:
-                token = generate_url_safe_token({"id": str(shipment.id)})
+                token = generate_url_safe_token(
+                    {"id": str(shipment.id)},
+                    salt=REVIEW_SALT,
+                )
 
                 subject = "Your Order is Delivered ✅"
                 template_name = "mail_delivered.html"
                 context = {
                     "seller": shipment.seller.name,
-                    "review_url": f"http://{app_settings.APP_DOMAIN}/shipment/review-form?token={token}",
+                    "review_url": f"{app_settings.API_URL}/shipment/review-form?token={token}",
                 }
             case ShipmentStatus.cancelled:
                 subject = "Your Order Was Cancelled"
                 template_name = "mail_cancelled.html"
                 context = {}
+            case _:
+                return
 
         send_email_with_template.delay(
             recipients=[shipment.client_contact_email],

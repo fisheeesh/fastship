@@ -1,20 +1,19 @@
 from contextlib import asynccontextmanager
-from datetime import datetime
+from time import perf_counter
 
-from fastapi import BackgroundTasks, FastAPI, Request, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
 from scalar_fastapi import get_scalar_api_reference
+from sqlalchemy import text
 
 from app.api.tag import APITag
+from app.config import app_settings
 from app.core.exceptions import add_exception_handlers
-from app.worker.tasks import background_task, send_mail
+from app.core.logging import logger
 
 from .api.router import master_router
-from .database.session import create_db_tables
-from .services.notification import NotificationService
-from app.core.logging import logger
+from .database.session import create_db_tables, engine
 
 
 def custom_generate_unique_id_function(route: APIRoute) -> str:
@@ -25,19 +24,24 @@ def custom_generate_unique_id_function(route: APIRoute) -> str:
 async def lifespan_handler(app: FastAPI):
     await create_db_tables()
     yield
+    await engine.dispose()
 
 
 description = """
-Delivery Management System for sellers and delivery agents.
-### Seller
-- Submit shipment efforlessly
-- Share tracking links with customers
+Delivery management API for sellers and delivery partners.
 
-### Delivery Agent
-- Auto accept shipments
-- Track and update shipment status
-- Email and SMS notifications
+### Seller
+- Create shipments, a delivery partner is assigned automatically
+- Track, cancel and tag shipments, share tracking links with customers
+
+### Delivery partner
+- See assigned shipments and update their status (QR scan friendly)
+- Deliver with a one-time code the customer receives by SMS or email
+
+### Customer
+- Email updates at every step, a public tracking page and a review link
 """
+
 app = FastAPI(
     # * server start/stop listener
     lifespan=lifespan_handler,
@@ -45,20 +49,15 @@ app = FastAPI(
     description=description,
     docs_url=None,
     redoc_url=None,
-    version="0.1.0",
-    terms_of_service="https://fastship.com/terms",
-    contact={
-        "name": "FastShip Support",
-        "url": "https://fastship.com/support",
-        "email": "support@fastship.com",
-    },
+    version="1.0.0",
     openapi_tags=[
         {"name": APITag.SHIPMENT, "description": "Operations related to shipments."},
-        {"name": APITag.SELLER, "description": "Operations related to seller."},
+        {"name": APITag.SELLER, "description": "Operations related to sellers."},
         {
             "name": APITag.PARTNER,
-            "description": "Operations related to delivery partner.",
+            "description": "Operations related to delivery partners.",
         },
+        {"name": APITag.GENERAL, "description": "Contact form and other public endpoints."},
     ],
     generate_unique_id_function=custom_generate_unique_id_function,
 )
@@ -67,24 +66,21 @@ app = FastAPI(
 ### Custom logging middleware
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
+    started = perf_counter()
     response: Response = await call_next(request)
     logger.info(
-        "%s %s (%d)",
+        "%s %s (%d) %.0fms",
         request.method,
         request.url.path,
         response.status_code,
+        (perf_counter() - started) * 1000,
     )
     return response
 
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
+    allow_origins=app_settings.cors_origins,
     allow_methods=["*"],
     allow_credentials=True,
     allow_headers=["*"],
@@ -96,54 +92,22 @@ app.include_router(master_router)
 add_exception_handlers(app)
 
 
-@app.get("/mail")
-async def send_test_mail(tasks: BackgroundTasks):
-    await NotificationService(tasks).send_email(
-        recipients=["koswam779@gmail.com"],
-        subject="Test Mail Coming Through Once.",
-        body="You shouldn't be interested in every body...",
-    )
-    return {"detail": "Mail has been sent!"}
-
-
 # * Scalar API Documentation
 @app.get("/docs", include_in_schema=False)
 def get_scalar_docs():
     return get_scalar_api_reference(
         openapi_url=app.openapi_url,
-        title="Scalar API",
+        title="FastShip API",
     )
 
 
-### Custom Response
-@app.get("/custom", response_class=RedirectResponse)
-def get_custom_reponse():
-    return "http://localhost:8000/custom-new"
-
-
-@app.get("/custom-new")
-def get_new_data():
-    return "NEW CUSTOM RESPON SE!"
-
-
-@app.get("/test")
-def test():
-    send_mail.delay(
-        recipients=["koswam779@gmail.com"],
-        subject="hi",
-        body="hi",
-    )
-
-    now = datetime.now()
-    background_task.delay(
-        f"Background Task {now.second}",
-        data={
-            "min": now.minute,
-            "sec": now.second,
-        },
-    )
-
-
-@app.get("/")
+@app.get("/", include_in_schema=False)
 def read_root():
-    return {"detail": "servier is running..."}
+    return {"name": app.title, "version": app.version, "docs": "/docs"}
+
+
+@app.get("/health", include_in_schema=False)
+async def health():
+    async with engine.connect() as connection:
+        await connection.execute(text("SELECT 1"))
+    return {"status": "ok"}

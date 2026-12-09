@@ -9,6 +9,8 @@ from sqlalchemy import Column, ForeignKey
 from sqlalchemy.dialects import postgresql
 from sqlmodel import Field, Relationship, SQLModel, select
 
+from ..utils import utc_now
+
 
 class ShipmentStatus(str, Enum):
     placed = "placed"
@@ -61,7 +63,7 @@ class Tag(SQLModel, table=True):
     created_at: datetime = Field(
         sa_column=Column(
             postgresql.TIMESTAMP,
-            default=datetime.now,
+            default=utc_now,
         )
     )
     name: TagName
@@ -94,7 +96,7 @@ class Shipment(SQLModel, table=True):
     created_at: datetime = Field(
         sa_column=Column(
             postgresql.TIMESTAMP,
-            default=datetime.now,
+            default=utc_now,
         )
     )
 
@@ -114,6 +116,7 @@ class Shipment(SQLModel, table=True):
         sa_relationship_kwargs={
             "lazy": "selectin",
             "cascade": "all, delete-orphan",
+            "order_by": "ShipmentEvent.created_at",
         },
     )
     review: Union["Review", None] = Relationship(
@@ -151,7 +154,7 @@ class ShipmentEvent(SQLModel, table=True):
     created_at: datetime = Field(
         sa_column=Column(
             postgresql.TIMESTAMP,
-            default=datetime.now,
+            default=utc_now,
         )
     )
     location: int
@@ -191,7 +194,7 @@ class Seller(User, table=True):
     created_at: datetime = Field(
         sa_column=Column(
             postgresql.TIMESTAMP,
-            default=datetime.now,
+            default=utc_now,
         )
     )
     address: str
@@ -231,7 +234,7 @@ class DeliveryPartner(User, table=True):
     created_at: datetime = Field(
         sa_column=Column(
             postgresql.TIMESTAMP,
-            default=datetime.now,
+            default=utc_now,
         )
     )
     # servicable_zip_codes: list[int] = Field(
@@ -296,7 +299,7 @@ class Review(SQLModel, table=True):
     created_at: datetime = Field(
         sa_column=Column(
             postgresql.TIMESTAMP,
-            default=datetime.now,
+            default=utc_now,
         )
     )
     rating: int = Field(ge=1, le=5)

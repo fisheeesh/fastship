@@ -1,10 +1,11 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core.exceptions import EntityNotFound, InvalidToken
+from ..api.schemas.shipment import ShipmentListParams
+from ..core.exceptions import InvalidToken
 from ..core.security import oauth2_scheme_partner, oauth2_scheme_seller
 from ..database.models import DeliveryPartner, Seller
 from ..database.redis import is_jti_blacklisted
@@ -15,9 +16,8 @@ from ..services.shipment import ShipmentService
 from ..services.shipment_event import ShipmentEventService
 from ..utils import decode_acces_token
 
-# $ Annotated -> [type, bl ka ya ll]
-
 # * Asyn database session dep annotation
+# $ Annotated -> [type, bl ka ya ll]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
@@ -55,27 +55,27 @@ async def get_current_seller(
 ):
     user = token_data.get("user")
     if not isinstance(user, dict) or "id" not in user:
-        raise InvalidToken("Invalid or access token payload.")
+        raise InvalidToken("Invalid access token payload.")
 
     seller = await session.get(Seller, UUID(user["id"]))
     if seller is None:
-        raise EntityNotFound("Seller not found")
+        raise InvalidToken("This session does not belong to a seller account.")
 
     return seller
 
 
-# * Current Seller
+# * Current Partner Dep
 async def get_current_partner(
     token_data: Annotated[dict, Depends(verify_partner_access_token)],
     session: SessionDep,
 ):
     user = token_data.get("user")
     if not isinstance(user, dict) or "id" not in user:
-        raise InvalidToken("Invalid or access token payload.")
+        raise InvalidToken("Invalid access token payload.")
 
     partner = await session.get(DeliveryPartner, UUID(user["id"]))
     if partner is None:
-        raise EntityNotFound("Partner not found")
+        raise InvalidToken("This session does not belong to a delivery partner account.")
 
     return partner
 
@@ -108,6 +108,8 @@ CurrentPartnerDep = Annotated[DeliveryPartner, Depends(get_current_partner)]
 
 # * Shipment service dep annotation
 ShipmentServiceDep = Annotated[ShipmentService, Depends(get_shipment_service)]
+
+ShipmentListParamsDep = Annotated[ShipmentListParams, Query()]
 
 # * Seller service dep annotation
 SellerServiceDep = Annotated[SellerService, Depends(get_seller_service)]

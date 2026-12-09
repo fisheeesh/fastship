@@ -1,34 +1,30 @@
 __pycache__/
-*/__pycache__/
-**/__pycache__/
 *.py[cod]
 *$py.class
-
-# Or simply:
-**/*.pyc
-**/*.pyo
-
 # Virtual environments
 venv*/
-.env/
+.venv/
+# mypy
+.mypy_cache/
+.pytest_cache/
+.hypothesis/
+
+node_modules/
 
 # Environment variables
 .env
+.env.*
+!.env.example
 
-# mypy
-.mypy_cache/
+postgres_data/
+dump.rdb
+*.log
 
+.vscode/
+.idea/
 # macOS files
 .DS_Store
 
+.claude/
+.gstack/
 guide.txt
-
-.vscode
-.hypothesis
-.pytest_cache
-dump.rdb
-.claude
-
-venv
-
-postgres_data

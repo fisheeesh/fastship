@@ -1,21 +1,20 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Form, Request, status
+from fastapi import APIRouter, Form, Request, Response, status
 from fastapi.templating import Jinja2Templates
 
 from app.api.tag import APITag
 from app.config import app_settings
-from app.utils import TEMPLATE_DIR
 from app.database.models import TagName
-from app.core.exceptions import EntityNotFound
+from app.utils import TEMPLATE_DIR, tracking_code
 
 from ..dependencies import (
     CurrentPartnerDep,
     CurrentSellerDep,
-    SessionDep,
     ShipmentServiceDep,
 )
+from ..schemas.auth import Message
 from ..schemas.shipment import (
     ShipmentCreate,
     ShipmentRead,
@@ -27,14 +26,22 @@ router = APIRouter(prefix="/shipment", tags=[APITag.SHIPMENT])
 templates = Jinja2Templates(TEMPLATE_DIR)
 
 
-# ! FastAPI only looks for dependencies inside of the endpoints, not anywhere else
 ### Read a shipment by id
+# ! FastAPI only looks for dependencies inside of the endpoints, not anywhere else
 @router.get("/", response_model=ShipmentRead)
 async def get_shipment(
     id: UUID,
     service: ShipmentServiceDep,
 ):
     return await service.get(id)
+
+
+@router.get("/tracking/{tracking_id}", response_model=ShipmentRead)
+async def get_shipment_by_tracking_id(
+    tracking_id: str,
+    service: ShipmentServiceDep,
+):
+    return await service.get_by_tracking_code(tracking_id)
 
 
 ### Create new shipment
@@ -44,32 +51,8 @@ async def get_shipment(
     name="Create Shipment",
     status_code=status.HTTP_201_CREATED,
     responses={
-        status.HTTP_201_CREATED: {
-            "description": "Shipment created.",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "id": "dewr34-332324-h232hf-owie422",
-                        "status": "pending",
-                        "delivery_partner": {
-                            "id": 1,
-                            "name": "Flash",
-                        },
-                        "tracking_number": "213212131",
-                        "origin": {
-                            "adddress": "123 Main St, City, Country",
-                            "postal_code": "12345",
-                        },
-                        "destination": {
-                            "address": "456 Elm St, City, Country",
-                            "postal_code": "6789",
-                        },
-                    }
-                }
-            },
-        },
         status.HTTP_406_NOT_ACCEPTABLE: {
-            "description": "Delivery partner not available."
+            "description": "No delivery partner serves the destination or all are at capacity."
         },
     },
 )
@@ -84,7 +67,13 @@ async def create_shipment(
 
 ### Update a shipment by id
 # ! Only authorized delivery partner can edit shipment
-@router.patch("/", response_model=ShipmentRead)
+@router.patch(
+    "/",
+    response_model=ShipmentRead,
+    responses={
+        status.HTTP_409_CONFLICT: {"description": "Status change not allowed."},
+    },
+)
 async def update_shipment(
     id: UUID,
     partner: CurrentPartnerDep,
@@ -103,7 +92,7 @@ async def delete_shipment(
 ):
     await service.delete(id, seller)
 
-    return {"message": f"Deleted shipment with {id} successfully!"}
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 ### Cancel a shipment by id
@@ -128,10 +117,9 @@ async def get_tracking(
     context = shipment.model_dump()
 
     context["partner"] = shipment.delivery_partner.name
+    context["tracking_code"] = tracking_code(shipment.id)
     context["status"] = shipment.status
-    context["timeline"] = shipment.timeline
-
-    context["timeline"].reverse()
+    context["timeline"] = list(reversed(shipment.timeline))
 
     return templates.TemplateResponse(
         request=request,
@@ -140,14 +128,12 @@ async def get_tracking(
     )
 
 
-@router.get("/review-form")
+@router.get("/review-form", include_in_schema=False)
 async def get_review_form(
     request: Request,
     token: str,
 ):
-    context = {
-        "review_url": f"http://{app_settings.APP_DOMAIN}{router.prefix}/review?token={token}"
-    }
+    context = {"review_url": f"{app_settings.API_URL}{router.prefix}/review?token={token}"}
 
     return templates.TemplateResponse(
         request=request,
@@ -157,26 +143,31 @@ async def get_review_form(
 
 
 ### Submit a review for a shipment
-@router.post("/review")
+@router.post("/review", response_model=Message)
 async def submit_review(
+    request: Request,
     token: str,
     rating: Annotated[int, Form(ge=1, le=5)],
     service: ShipmentServiceDep,
-    comment: Annotated[str | None, Form()] = None,
+    comment: Annotated[str | None, Form(max_length=500)] = None,
 ):
     await service.rate(token, rating, comment)
+
+    if "text/html" in request.headers.get("accept", ""):
+        return templates.TemplateResponse(request=request, name="review_success.html")
 
     return {"detail": "Review Submitted! Thank you."}
 
 
 ### Add a tag to a shipment
-@router.get("/tag", response_model=ShipmentRead)
+@router.post("/tag", response_model=ShipmentRead)
 async def add_tag_to_shipment(
     id: UUID,
     tag_name: TagName,
+    seller: CurrentSellerDep,
     service: ShipmentServiceDep,
 ):
-    return await service.add_tag(id, tag_name)
+    return await service.add_tag(id, tag_name, seller)
 
 
 ### Remove a tag from a shipment
@@ -184,20 +175,17 @@ async def add_tag_to_shipment(
 async def remove_tag_from_shipment(
     id: UUID,
     tag_name: TagName,
+    seller: CurrentSellerDep,
     service: ShipmentServiceDep,
 ):
-    return await service.remove_tag(id, tag_name)
+    return await service.remove_tag(id, tag_name, seller)
 
 
 ### Get all shipments with a tag
 @router.get("/tagged", response_model=list[ShipmentRead])
 async def get_shipments_with_tag(
     tag_name: TagName,
-    session: SessionDep,
+    seller: CurrentSellerDep,
+    service: ShipmentServiceDep,
 ):
-    tag = await tag_name.tag(session)
-
-    if tag is None:
-        raise EntityNotFound("Tag does not exist.")
-
-    return tag.shipments
+    return await service.tagged(tag_name, seller)
