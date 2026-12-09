@@ -1,19 +1,33 @@
-from fastapi import FastAPI, Request, Response, status
+from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
+
+from app.core.logging import logger
 
 
 class FastShipException(Exception):
-    """Base exception for all exceptions in fastship api"""
+    """Something went wrong with the request."""
 
     # status_code to be returned for this exception
     # when it is handled
     status = status.HTTP_400_BAD_REQUEST
+
+    @property
+    def detail(self) -> str:
+        if self.args and self.args[0]:
+            return str(self.args[0])
+        return (self.__doc__ or "Bad request.").strip()
 
 
 class EntityNotFound(FastShipException):
     """Entity not found in database"""
 
     status = status.HTTP_404_NOT_FOUND
+
+
+class EntityAlreadyExists(FastShipException):
+    """Entity already exists"""
+
+    status = status.HTTP_409_CONFLICT
 
 
 class BadPassword(FastShipException):
@@ -25,7 +39,7 @@ class BadPassword(FastShipException):
 class ClientNotAuthorized(FastShipException):
     """Client is not authorized to perform the action"""
 
-    status = status.HTTP_401_UNAUTHORIZED
+    status = status.HTTP_403_FORBIDDEN
 
 
 class ClientNotVerified(FastShipException):
@@ -36,6 +50,12 @@ class ClientNotVerified(FastShipException):
 
 class NothingToUpdate(FastShipException):
     """No data provided to update"""
+
+
+class InvalidStatusChange(FastShipException):
+    """This status change is not allowed"""
+
+    status = status.HTTP_409_CONFLICT
 
 
 class BadCredentials(FastShipException):
@@ -62,39 +82,30 @@ class DeliveryPartnerCapacityExceeded(FastShipException):
     status = status.HTTP_406_NOT_ACCEPTABLE
 
 
-def _get_handler(status: int, detail: str):
-    def handler(request: Request, exception: Exception) -> Response:
-        from rich import print, panel
+def _handle_fastship_exception(request: Request, exception: Exception) -> JSONResponse:
+    assert isinstance(exception, FastShipException)
 
-        print(panel.Panel(f"Handled: {exception.__class__.__name__}"))
+    logger.info(
+        "%s %s -> %s: %s",
+        request.method,
+        request.url.path,
+        exception.__class__.__name__,
+        exception.detail,
+    )
 
-        return JSONResponse(
-            status_code=status,
-            content={
-                "detail": detail,
-            },
-        )
-
-    return handler
+    return JSONResponse(
+        status_code=exception.status,
+        content={"detail": exception.detail},
+    )
 
 
 def add_exception_handlers(app: FastAPI):
-    for subclass in FastShipException.__subclasses__():
-        (
-            app.add_exception_handler(
-                subclass,
-                _get_handler(
-                    subclass.status,
-                    subclass.__doc__,  # type: ignore
-                ),
-            ),
-        )  # type: ignore
+    app.add_exception_handler(FastShipException, _handle_fastship_exception)
 
     @app.exception_handler(status.HTTP_500_INTERNAL_SERVER_ERROR)
-    def internel_server_error_handler(request, exception):
+    def internal_server_error_handler(request: Request, exception: Exception):
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
         return JSONResponse(
-            content={
-                "detail": "Something went wrong...",
-            },
+            content={"detail": "Something went wrong..."},
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
