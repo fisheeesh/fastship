@@ -35,7 +35,6 @@ The backend is an async **FastAPI** service with **PostgreSQL**, **Redis** and *
 - [Testing and CI](#testing-and-ci)
 - [Production setup](#production-setup)
 - [Security notes](#security-notes)
-- [Credits](#credits)
 - [License](#license)
 
 ## Features
@@ -473,15 +472,6 @@ The project ships as two Docker images (API and web app) plus managed PostgreSQL
 - The public shipment endpoint never returns customer email or phone.
 - "Forgot password" gives the same answer whether or not the email has an account.
 
-## Credits
-
-- Illustrations: [unDraw](https://undraw.co) by Katerina Limpitsouni, recoloured to the FastShip palette
-- Landing page layout inspired by the [Deliver website design](https://dribbble.com/shots/15003448-Deliver-Website-Design) shot on Dribbble
-- Animated components from [Magic UI](https://magicui.design/) (blur fade, number ticker, highlighter, dot pattern, theme toggler)
-- Architecture diagram made with [Excalidraw](https://excalidraw.com)
-
 ## License
 
-FastShip is released under the [MIT License](LICENSE).
-
-The banner is a snapshot of the share image. Regenerate it after changing that image: edit [`ui/og/card.html`](ui/og/card.html), screenshot it at 1200x630 to `ui/public/og-image.png`, and copy that file to `docs/banner.png`.
+This project is under the [MIT License](LICENSE).
